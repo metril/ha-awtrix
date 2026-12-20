@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from abc import ABC, abstractmethod
@@ -106,12 +107,30 @@ class AwtrixClient(ABC):
         """Reboot the device."""
 
     @abstractmethod
-    async def get_screen(self) -> bytes:
-        """Return a screenshot of the current display."""
+    async def get_screen(self) -> list[int]:
+        """Return the current display as 256 packed 0xRRGGBB ints (32x8 row-major).
+
+        Returns an empty list when unavailable.
+        """
 
     @abstractmethod
     async def ensure_icons(self, icon_ids: list[int]) -> None:
         """Ensure icons are available on the device."""
+
+
+SCREEN_PIXELS = 256
+SCREEN_TIMEOUT = 5.0
+
+
+def parse_screen(data: Any) -> list[int] | None:
+    """Return data as a validated 256-int frame, or None if invalid."""
+    if (
+        isinstance(data, list)
+        and len(data) == SCREEN_PIXELS
+        and all(isinstance(v, int) and not isinstance(v, bool) for v in data)
+    ):
+        return data
+    return None
 
 
 class _AwtrixResponse:
@@ -280,10 +299,16 @@ class AwtrixHttpClient(AwtrixClient):
         """POST /api/reboot."""
         await self._request("POST", "/reboot")
 
-    async def get_screen(self) -> bytes:
-        """GET /api/screen and return raw bytes."""
+    async def get_screen(self) -> list[int]:
+        """GET /api/screen and return the validated 256-int frame."""
         response = await self._request("GET", "/screen")
-        return await response.read()
+        data = await response.json()
+        if data is None:
+            data = json.loads(await response.read() or b"null")
+        frame = parse_screen(data)
+        if frame is None:
+            raise ValueError("Invalid /api/screen payload")
+        return frame
 
     async def _list_icons(self) -> set[str] | None:
         """List /ICONS once; return file names or None if unavailable."""
@@ -359,6 +384,7 @@ class AwtrixMqttClient(AwtrixClient):
         self._prefix = prefix
         self.last_stats: AwtrixStats | None = None
         self._last_settings: dict | None = None
+        self._screen_future: asyncio.Future[list[int]] | None = None
         _LOGGER.info("AWTRIX MQTT client initialized with prefix: %r", prefix)
 
     async def _publish(self, topic: str, payload: str | None = None) -> None:
@@ -471,9 +497,30 @@ class AwtrixMqttClient(AwtrixClient):
         """Reboot the device."""
         await self._publish("reboot")
 
-    async def get_screen(self) -> bytes:
-        """Not available via MQTT; returns empty bytes."""
-        return b""
+    async def request_screen(self) -> None:
+        """Ask the device to publish its current frame to {prefix}/screen."""
+        await self._publish("sendscreen")
+
+    def resolve_screen(self, frame: list[int]) -> None:
+        """Resolve a pending get_screen() with a frame received over MQTT."""
+        fut = self._screen_future
+        if fut is not None and not fut.done():
+            fut.set_result(frame)
+
+    async def get_screen(self) -> list[int]:
+        """Publish sendscreen and await the next {prefix}/screen message."""
+        loop = asyncio.get_running_loop()
+        if self._screen_future is None or self._screen_future.done():
+            self._screen_future = loop.create_future()
+        fut = self._screen_future
+        await self.request_screen()
+        try:
+            return await asyncio.wait_for(asyncio.shield(fut), SCREEN_TIMEOUT)
+        except TimeoutError:
+            return []
+        finally:
+            if self._screen_future is fut:
+                self._screen_future = None
 
     async def ensure_icons(self, icon_ids: list[int]) -> None:
         pass

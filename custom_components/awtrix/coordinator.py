@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -13,12 +14,14 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
 
 from .client import (
     AwtrixApiError,
     AwtrixClient,
     AwtrixConnectionError,
     AwtrixMqttClient,
+    parse_screen,
 )
 from .const import CONNECTION_MQTT
 from .models import AwtrixDeviceData
@@ -47,6 +50,10 @@ class AwtrixCoordinator(DataUpdateCoordinator[AwtrixDeviceData]):
         self._mqtt_unsubs: list[Any] = []
         self._mqtt_online = True
         self._last_stats_time = time.monotonic()
+        self._screen_app: str | None = None
+        self._screen_fetched = False
+        self.screen: list[int] | None = None
+        self.screen_updated: datetime | None = None
 
         # MQTT mode: no polling — data arrives via subscription
         interval = None if connection_type == CONNECTION_MQTT else timedelta(seconds=poll_interval)
@@ -112,7 +119,29 @@ class AwtrixCoordinator(DataUpdateCoordinator[AwtrixDeviceData]):
         except (AwtrixConnectionError, ValueError, KeyError, TypeError) as err:
             raise UpdateFailed(f"Error communicating with AWTRIX: {err}") from err
 
+        await self._maybe_fetch_screen(stats.current_app)
         return AwtrixDeviceData(stats=stats, settings=settings, connected=True)
+
+    async def _maybe_fetch_screen(self, current_app: str) -> None:
+        """HTTP mode: fetch the screen on first refresh and when the app changes."""
+        if self._connection_type == CONNECTION_MQTT:
+            return
+        if self._screen_fetched and current_app == self._screen_app:
+            return
+        self._screen_fetched = True
+        self._screen_app = current_app
+        try:
+            frame = await self.client.get_screen()
+        except Exception:
+            _LOGGER.debug("Screen fetch failed", exc_info=True)
+            return
+        if frame:
+            self._store_screen(frame)
+
+    def _store_screen(self, frame: list[int]) -> None:
+        self.screen = frame
+        self.screen_updated = dt_util.utcnow()
+        self.async_update_listeners()
 
     async def async_start(self) -> None:
         """Subscribe to MQTT topics (MQTT mode only)."""
@@ -132,6 +161,7 @@ class AwtrixCoordinator(DataUpdateCoordinator[AwtrixDeviceData]):
             # adds settings publication.
             (f"{prefix}/settings", self._handle_mqtt_settings),
             (f"{prefix}/stats/currentApp", self._handle_mqtt_current_app),
+            (f"{prefix}/screen", self._handle_mqtt_screen),
         ]
         for topic, handler in subs:
             self._mqtt_unsubs.append(await async_subscribe(self.hass, topic, handler))
@@ -141,6 +171,12 @@ class AwtrixCoordinator(DataUpdateCoordinator[AwtrixDeviceData]):
                 self.hass, self._check_mqtt_stale, MQTT_STALE_CHECK_INTERVAL
             )
         )
+
+        # Seed an initial frame
+        try:
+            await self.client.request_screen()
+        except Exception:
+            _LOGGER.debug("Initial sendscreen failed", exc_info=True)
 
         _LOGGER.debug("Subscribed to %d MQTT topics for %s", len(subs), prefix)
 
@@ -178,6 +214,19 @@ class AwtrixCoordinator(DataUpdateCoordinator[AwtrixDeviceData]):
             payload = message.payload
             self.data.stats.current_app = payload if isinstance(payload, str) else payload.decode()
             self.async_set_updated_data(self.data)
+
+    async def _handle_mqtt_screen(self, message) -> None:
+        """Handle a screen message: JSON array of 256 packed RGB ints."""
+        try:
+            frame = parse_screen(json.loads(message.payload))
+        except (ValueError, TypeError):
+            frame = None
+        if frame is None:
+            _LOGGER.debug("Ignoring invalid screen payload")
+            return
+        assert isinstance(self.client, AwtrixMqttClient)
+        self.client.resolve_screen(frame)
+        self._store_screen(frame)
 
     async def _rebuild_data(self) -> None:
         """Rebuild device data from the MQTT client's cached state."""

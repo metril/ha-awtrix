@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import sys
 
@@ -224,10 +225,27 @@ async def test_get_transitions_returns_empty_list():
 
 
 @pytest.mark.asyncio
-async def test_get_screen_returns_empty_bytes():
-    """get_screen() is not available via MQTT and should return b''."""
+async def test_get_screen_times_out_empty(monkeypatch):
+    """get_screen() publishes sendscreen and returns [] on timeout."""
+    import custom_components.awtrix.client as cl
+
+    monkeypatch.setattr(cl, "SCREEN_TIMEOUT", 0.05)
     client = _make_client()
-    assert await client.get_screen() == b""
+    with _patch_mqtt() as mock_publish:
+        assert await client.get_screen() == []
+    assert mock_publish.call_args[0][1].endswith("/sendscreen")
+
+
+@pytest.mark.asyncio
+async def test_get_screen_resolves_on_message():
+    client = _make_client()
+    frame = list(range(256))
+    with _patch_mqtt():
+        task = asyncio.ensure_future(client.get_screen())
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+        client.resolve_screen(frame)
+        assert await task == frame
 
 
 @pytest.mark.asyncio

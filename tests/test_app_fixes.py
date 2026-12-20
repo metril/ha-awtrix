@@ -141,3 +141,21 @@ async def test_resend_after_ttl_or_invalidate(manager):
     with patch.object(am.time, "monotonic", return_value=1e12):
         await manager._send_app("a", {"text": "x"})
     assert manager._client.send_app.await_count == 3
+
+
+@pytest.mark.asyncio
+async def test_screen_streaming_switch_reads_and_writes_sscr():
+    sw_mod = _import_switch()
+    coordinator = MagicMock()
+    coordinator.client.update_settings = AsyncMock()
+    coordinator.data.settings = {}
+    entry = MagicMock(unique_id="uid")
+    sw = sw_mod.AwtrixScreenStreamingSwitch(coordinator, entry)
+    assert sw._attr_unique_id == "uid_screen_streaming"
+    assert sw.is_on is False
+    await sw.async_turn_on()
+    coordinator.client.update_settings.assert_awaited_with({"SSCR": True})
+    assert sw.is_on is True
+    await sw.async_turn_off()
+    coordinator.client.update_settings.assert_awaited_with({"SSCR": False})
+    assert sw.is_on is False
