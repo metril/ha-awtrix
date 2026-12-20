@@ -22,7 +22,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.14"
-      - run: pip install pytest pytest-asyncio pytest-xdist aiohttp
+      - run: pip install pytest pytest-asyncio pytest-xdist aiohttp pillow
       - name: Run shard
         run: |
           FILES=$(ls tests/test_*.py | awk -v s=${{ matrix.shard }} 'NR % 2 == s')
