@@ -320,3 +320,15 @@ async def test_update_settings():
     _hass, topic, payload = mock_publish.call_args[0]
     assert topic == f"{PREFIX}/settings"
     assert json.loads(payload) == settings
+
+
+@pytest.mark.asyncio
+async def test_do_update():
+    """do_update() should publish to {prefix}/doupdate and return True."""
+    client = _make_client()
+    with _patch_mqtt() as mock_publish:
+        assert await client.do_update() is True
+
+    _hass, topic, payload = mock_publish.call_args[0]
+    assert topic == f"{PREFIX}/doupdate"
+    assert payload == ""

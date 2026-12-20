@@ -56,7 +56,12 @@ Bump `version` in `custom_components/awtrix/manifest.json` and merge to `main`. 
 | **Number** | Brightness (0-255, tracks actual device brightness), Volume (0-30), App Duration (1-300s) |
 | **Select** | Transition Effect |
 | **Button** | Reboot, Next App, Previous App, Dismiss Notification |
+| **Update** | Firmware (install updates from the firmware repo) |
 | **Light** | Moodlight (RGB + color temperature), Indicator 1, Indicator 2, Indicator 3 |
+
+## Firmware Updates
+
+Home Assistant (not the device) checks the `version` file on `metril/awtrix3` main every 6 hours. When it differs from the installed firmware, the **Firmware** update entity offers an update; **Install** triggers the device's own OTA (`doupdate`), which downloads the firmware and reboots. Works on both HTTP and MQTT.
 
 ## Live Screen
 

@@ -131,6 +131,7 @@ def _stub_homeassistant() -> None:
         SELECT = "select"
         SENSOR = "sensor"
         SWITCH = "switch"
+        UPDATE = "update"
 
     class _EntityCategory:
         CONFIG = "config"
@@ -184,6 +185,19 @@ def _stub_homeassistant() -> None:
         def __init__(self, coordinator=None, **kwargs):
             self.coordinator = coordinator
 
+        async def async_added_to_hass(self):
+            pass
+
+        def _handle_coordinator_update(self):
+            self.async_write_ha_state()
+
+        def async_write_ha_state(self):
+            pass
+
+        def async_on_remove(self, func):
+            self._on_remove = getattr(self, "_on_remove", [])
+            self._on_remove.append(func)
+
         def __init_subclass__(cls, **kwargs):
             super().__init_subclass__(**kwargs)
 
@@ -207,6 +221,7 @@ def _stub_homeassistant() -> None:
         "homeassistant.helpers.event",
         async_track_state_change_event=MagicMock(return_value=lambda: None),
         async_track_time_interval=MagicMock(return_value=lambda: None),
+        async_call_later=MagicMock(return_value=lambda: None),
         async_track_time_change=MagicMock(return_value=lambda: None),
     )
     ha_helpers.event = ha_event
@@ -254,6 +269,33 @@ def _stub_homeassistant() -> None:
 
     ha_image = _make_module("homeassistant.components.image", ImageEntity=_ImageEntity)
     ha_components.image = ha_image
+    class _UpdateDeviceClass:
+        FIRMWARE = "firmware"
+
+    class _UpdateEntityFeature:
+        INSTALL = 1
+        SPECIFIC_VERSION = 2
+        PROGRESS = 4
+        BACKUP = 8
+        RELEASE_NOTES = 16
+
+    class _UpdateEntity:
+        _attr_in_progress = False
+
+        @property
+        def in_progress(self):
+            return self._attr_in_progress
+
+        def version_is_newer(self, latest_version, installed_version):
+            return latest_version > installed_version
+
+    ha_update = _make_module(
+        "homeassistant.components.update",
+        UpdateEntity=_UpdateEntity,
+        UpdateEntityFeature=_UpdateEntityFeature,
+        UpdateDeviceClass=_UpdateDeviceClass,
+    )
+    ha_components.update = ha_update
     ha.components = ha_components
 
     # homeassistant.helpers.selector: any selector name resolves to a MagicMock
@@ -277,6 +319,7 @@ def _stub_homeassistant() -> None:
     sys.modules.setdefault("homeassistant.components", ha_components)
     sys.modules.setdefault("homeassistant.components.mqtt", ha_mqtt)
     sys.modules.setdefault("homeassistant.components.image", ha_image)
+    sys.modules.setdefault("homeassistant.components.update", ha_update)
     sys.modules.setdefault("homeassistant.util", ha_util)
     sys.modules.setdefault("homeassistant.util.dt", ha_util_dt)
 

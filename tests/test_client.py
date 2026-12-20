@@ -200,3 +200,20 @@ async def test_api_error_on_non_200():
 
     with pytest.raises(AwtrixApiError):
         await client.get_stats()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("status", "expected"), [(200, True), (404, False)])
+async def test_do_update(status, expected):
+    session, _ = _make_session(status=status)
+    client = AwtrixHttpClient(session, "192.168.1.50")
+    assert await client.do_update() is expected
+    assert session.request.call_args[0][:2] == ("POST", "http://192.168.1.50:80/api/doupdate")
+
+
+@pytest.mark.asyncio
+async def test_do_update_other_error_propagates():
+    session, _ = _make_session(status=500)
+    client = AwtrixHttpClient(session, "192.168.1.50")
+    with pytest.raises(AwtrixApiError):
+        await client.do_update()
