@@ -51,11 +51,20 @@ Bump `version` in `custom_components/awtrix/manifest.json` and merge to `main`. 
 |---|---|
 | **Sensor** | Temperature, Humidity, Battery, Illuminance, WiFi Signal, Free RAM, Uptime, Firmware, Current App, IP Address |
 | **Binary Sensor** | Online status |
-| **Switch** | Power on/off, Auto Brightness, Night Mode |
+| **Switch** | Power on/off, Auto Brightness, Night Mode, Screen streaming |
+| **Image** | Screen — live 32x8 display mirror (see below) |
 | **Number** | Brightness (0-255, tracks actual device brightness), Volume (0-30), App Duration (1-300s) |
 | **Select** | Transition Effect |
 | **Button** | Reboot, Next App, Previous App, Dismiss Notification |
 | **Light** | Moodlight (RGB + color temperature), Indicator 1, Indicator 2, Indicator 3 |
+
+## Live Screen
+
+`image.<device>_screen` mirrors the matrix. It updates only when the device pushes a new frame; nothing polls.
+
+- **MQTT:** turn on the **Screen streaming** switch (firmware setting `SSCR`; needs AWTRIX firmware with screen streaming). The device publishes `<prefix>/screen` on change, at most 2 fps.
+- **HTTP:** no push path exists, so the frame is fetched at startup and when the current app changes.
+- Display off → black frame. Device offline → unavailable.
 
 ## Services
 

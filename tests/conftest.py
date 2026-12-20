@@ -125,6 +125,7 @@ def _stub_homeassistant() -> None:
     class _Platform:
         BINARY_SENSOR = "binary_sensor"
         BUTTON = "button"
+        IMAGE = "image"
         LIGHT = "light"
         NUMBER = "number"
         SELECT = "select"
@@ -217,6 +218,10 @@ def _stub_homeassistant() -> None:
     )
     ha_helpers.aiohttp_client = ha_ac
 
+    ha_ep = _make_module("homeassistant.helpers.entity_platform", AddEntitiesCallback=object)
+    ha_helpers.entity_platform = ha_ep
+    sys.modules.setdefault("homeassistant.helpers.entity_platform", ha_ep)
+
     # homeassistant.helpers.entity_registry  (sometimes needed transitively)
     ha_er = _make_module("homeassistant.helpers.entity_registry")
     ha_helpers.entity_registry = ha_er
@@ -228,6 +233,7 @@ def _stub_homeassistant() -> None:
         "homeassistant.util.dt",
         now=lambda: datetime.now(tz=UTC),
         as_local=lambda d: d.astimezone(),
+        utcnow=lambda: datetime.now(tz=UTC),
     )
     ha_util.dt = ha_util_dt
     ha.util = ha_util
@@ -239,6 +245,15 @@ def _stub_homeassistant() -> None:
         async_publish=AsyncMock(),
     )
     ha_components.mqtt = ha_mqtt
+
+    class _ImageEntity:
+        _attr_image_last_updated = None
+
+        def __init__(self, hass=None, verify_ssl=False):
+            self.hass = hass
+
+    ha_image = _make_module("homeassistant.components.image", ImageEntity=_ImageEntity)
+    ha_components.image = ha_image
     ha.components = ha_components
 
     # homeassistant.helpers.selector: any selector name resolves to a MagicMock
@@ -261,6 +276,7 @@ def _stub_homeassistant() -> None:
     sys.modules.setdefault("homeassistant.helpers.entity_registry", ha_er)
     sys.modules.setdefault("homeassistant.components", ha_components)
     sys.modules.setdefault("homeassistant.components.mqtt", ha_mqtt)
+    sys.modules.setdefault("homeassistant.components.image", ha_image)
     sys.modules.setdefault("homeassistant.util", ha_util)
     sys.modules.setdefault("homeassistant.util.dt", ha_util_dt)
 

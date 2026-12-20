@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -19,6 +20,7 @@ from .const import (
     SETTING_AUTO_TRANSITION,
     SETTING_BRIGHTNESS,
     SETTING_MATRIX_POWER,
+    SETTING_SCREEN_STREAMING,
 )
 from .coordinator import AwtrixCoordinator
 from .entity import AwtrixEntity
@@ -36,6 +38,7 @@ async def async_setup_entry(
     async_add_entities([
         AwtrixPowerSwitch(coordinator, entry),
         AwtrixAutoBrightnessSwitch(coordinator, entry),
+        AwtrixScreenStreamingSwitch(coordinator, entry),
         night_switch,
     ])
 
@@ -69,7 +72,7 @@ class AwtrixPowerSwitch(AwtrixEntity, SwitchEntity):
             ) from err
         if self.coordinator.data is not None:
             self.coordinator.data.stats.matrix = True
-        self.async_write_ha_state()
+        self.coordinator.async_update_listeners()
 
     async def async_turn_off(self, **kwargs) -> None:
         """Turn the device off."""
@@ -81,7 +84,7 @@ class AwtrixPowerSwitch(AwtrixEntity, SwitchEntity):
             ) from err
         if self.coordinator.data is not None:
             self.coordinator.data.stats.matrix = False
-        self.async_write_ha_state()
+        self.coordinator.async_update_listeners()
 
 
 class AwtrixAutoBrightnessSwitch(AwtrixEntity, SwitchEntity):
@@ -122,6 +125,40 @@ class AwtrixAutoBrightnessSwitch(AwtrixEntity, SwitchEntity):
         if self.coordinator.data:
             self.coordinator.data.settings[SETTING_AUTO_BRIGHTNESS] = False
             self.coordinator.async_set_updated_data(self.coordinator.data)
+
+
+class AwtrixScreenStreamingSwitch(AwtrixEntity, SwitchEntity):
+    """Switch for the firmware SSCR setting (device pushes frames over MQTT)."""
+
+    _attr_name = "Screen streaming"
+    _attr_icon = "mdi:monitor-eye"
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, coordinator: AwtrixCoordinator, entry: ConfigEntry) -> None:
+        super().__init__(coordinator, entry)
+        uid = entry.unique_id or entry.entry_id
+        self._attr_unique_id = f"{uid}_screen_streaming"
+
+    @property
+    def is_on(self) -> bool | None:
+        if self.coordinator.data is None:
+            return None
+        return bool(self.coordinator.data.settings.get(SETTING_SCREEN_STREAMING, False))
+
+    async def _set(self, value: bool) -> None:
+        try:
+            await self.coordinator.client.update_settings({SETTING_SCREEN_STREAMING: value})
+        except Exception as err:
+            raise HomeAssistantError(f"Failed to set screen streaming: {err}") from err
+        if self.coordinator.data:
+            self.coordinator.data.settings[SETTING_SCREEN_STREAMING] = value
+            self.coordinator.async_set_updated_data(self.coordinator.data)
+
+    async def async_turn_on(self, **kwargs) -> None:
+        await self._set(True)
+
+    async def async_turn_off(self, **kwargs) -> None:
+        await self._set(False)
 
 
 class AwtrixNightModeSwitch(AwtrixEntity, SwitchEntity, RestoreEntity):
