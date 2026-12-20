@@ -107,6 +107,10 @@ class AwtrixClient(ABC):
         """Reboot the device."""
 
     @abstractmethod
+    async def do_update(self) -> bool:
+        """Trigger the device's own OTA update. Return False if none is available."""
+
+    @abstractmethod
     async def get_screen(self) -> list[int]:
         """Return the current display as 256 packed 0xRRGGBB ints (32x8 row-major).
 
@@ -298,6 +302,16 @@ class AwtrixHttpClient(AwtrixClient):
     async def reboot(self) -> None:
         """POST /api/reboot."""
         await self._request("POST", "/reboot")
+
+    async def do_update(self) -> bool:
+        """POST /api/doupdate. True if the device started updating, False on 404."""
+        try:
+            await self._request("POST", "/doupdate")
+        except AwtrixApiError as err:
+            if err.status == 404:
+                return False
+            raise
+        return True
 
     async def get_screen(self) -> list[int]:
         """GET /api/screen and return the validated 256-int frame."""
@@ -496,6 +510,11 @@ class AwtrixMqttClient(AwtrixClient):
     async def reboot(self) -> None:
         """Reboot the device."""
         await self._publish("reboot")
+
+    async def do_update(self) -> bool:
+        """Publish doupdate; the device does not reply, so assume it started."""
+        await self._publish("doupdate", "")
+        return True
 
     async def request_screen(self) -> None:
         """Ask the device to publish its current frame to {prefix}/screen."""

@@ -1,5 +1,7 @@
 """Constants for the AWTRIX 3 integration."""
 
+from datetime import timedelta
+
 DOMAIN = "awtrix"
 
 # Config entry data keys
@@ -129,3 +131,7 @@ def get_all_icon_ids() -> list[int]:
     str_ids = set(WEATHER_ICON_MAP.values())
     str_ids.update([ICON_THERMOMETER, ICON_HUMIDITY, ICON_BATTERY_FULL, ICON_CALENDAR, ICON_CLOCK, ICON_HOURGLASS, ICON_TEXT])
     return sorted(int(i) for i in str_ids)
+
+FIRMWARE_VERSION_URL = "https://raw.githubusercontent.com/metril/awtrix3/main/version"
+FIRMWARE_RELEASE_URL = "https://github.com/metril/awtrix3/commits/main"
+FIRMWARE_CHECK_INTERVAL = timedelta(hours=6)
